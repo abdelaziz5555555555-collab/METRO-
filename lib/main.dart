@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'config/library_config.dart';
 import 'models/app_models.dart';
+import 'screens/auth_screen.dart';
 import 'screens/cart_tab.dart';
 import 'screens/orders_tab.dart';
 import 'screens/store_tab.dart';
@@ -42,13 +43,77 @@ class MetroStudentApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const HomeShell(),
+      home: const RootGate(),
+    );
+  }
+}
+
+class RootGate extends StatefulWidget {
+  const RootGate({super.key});
+
+  @override
+  State<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<RootGate> {
+  final _storage = StorageService();
+  StudentAccount? _account;
+  bool _checking = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSession();
+  }
+
+  Future<void> _checkSession() async {
+    final acc = await _storage.getCurrentAccount();
+    if (!mounted) return;
+    setState(() {
+      _account = acc;
+      _checking = false;
+    });
+  }
+
+  Future<void> _handleLogout() async {
+    await _storage.logout();
+    if (!mounted) return;
+    setState(() => _account = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(
+        backgroundColor: LibraryConfig.olivePrimary,
+        body: Center(
+          child: CircularProgressIndicator(color: LibraryConfig.orangeAccent),
+        ),
+      );
+    }
+
+    if (_account == null) {
+      return AuthScreen(
+        onAuthenticated: (acc) => setState(() => _account = acc),
+      );
+    }
+
+    return HomeShell(
+      account: _account!,
+      onLogout: _handleLogout,
     );
   }
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  final StudentAccount account;
+  final VoidCallback onLogout;
+
+  const HomeShell({
+    super.key,
+    required this.account,
+    required this.onLogout,
+  });
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -61,33 +126,26 @@ class _HomeShellState extends State<HomeShell> {
   int _currentIndex = 0;
   final List<CartItem> _cart = [];
   List<StudentOrder> _orders = [];
-  final List<AppNotification> _notifications = [
-    AppNotification(
-      id: 'welcome',
-      title: 'أهلًا بك في ${LibraryConfig.libraryName}',
-      body: 'يمكنك حجز مذكراتك، رفع إيصال فودافون كاش، ومتابعة كود الاستلام من هنا.',
-      time: DateTime.now(),
-    ),
-  ];
-
-  String _studentName = '';
-  String _studentPhone = '';
+  late final List<AppNotification> _notifications;
 
   @override
   void initState() {
     super.initState();
-    _loadSavedData();
+    _notifications = [
+      AppNotification(
+        id: 'welcome',
+        title: 'أهلًا بك يا ${widget.account.name}',
+        body: 'يمكنك حجز مذكراتك، رفع إيصال فودافون كاش، ومتابعة كود الاستلام من هنا.',
+        time: DateTime.now(),
+      ),
+    ];
+    _loadOrders();
   }
 
-  Future<void> _loadSavedData() async {
-    final profile = await _storage.loadProfile();
+  Future<void> _loadOrders() async {
     final orders = await _storage.loadOrders();
     if (!mounted) return;
-    setState(() {
-      _studentName = profile['name'] ?? '';
-      _studentPhone = profile['phone'] ?? '';
-      _orders = orders;
-    });
+    setState(() => _orders = orders);
   }
 
   int get _cartBadgeCount =>
@@ -160,17 +218,10 @@ class _HomeShellState extends State<HomeShell> {
     );
 
     final updatedOrders = [newOrder, ..._orders];
-    await _storage.saveProfile(
-      name: studentName,
-      phone: studentPhone,
-      grade: 'الصف الثالث الثانوي',
-    );
     await _storage.saveOrders(updatedOrders);
 
     if (!mounted) return;
     setState(() {
-      _studentName = studentName;
-      _studentPhone = studentPhone;
       _orders = updatedOrders;
       _cart.clear();
       _notifications.insert(
@@ -253,6 +304,78 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  void _showProfileSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: LibraryConfig.warmBeige,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    radius: 26,
+                    backgroundColor: LibraryConfig.olivePrimary,
+                    child: Icon(
+                      Icons.person_rounded,
+                      color: LibraryConfig.warmBeige,
+                      size: 30,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.account.name,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: LibraryConfig.textDark,
+                          ),
+                        ),
+                        Text(
+                          '${widget.account.phone} • ${widget.account.grade}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: LibraryConfig.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  widget.onLogout();
+                },
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('تسجيل الخروج'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red.shade700,
+                  side: BorderSide(color: Colors.red.shade700),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final titles = [
@@ -267,8 +390,8 @@ class _HomeShellState extends State<HomeShell> {
       const TeachersTab(),
       CartTab(
         cartItems: _cart,
-        studentName: _studentName,
-        studentPhone: _studentPhone,
+        studentName: widget.account.name,
+        studentPhone: widget.account.phone,
         onUpdateQty: _updateCartQty,
         onSubmitOrder: _submitOrder,
       ),
@@ -301,12 +424,11 @@ class _HomeShellState extends State<HomeShell> {
                     color: LibraryConfig.pureWhite,
                   ),
                 ),
-                const Text(
-                  LibraryConfig.librarySubtitle,
-                  style: TextStyle(
-                    fontSize: 11,
+                Text(
+                  'مرحبًا، ${widget.account.name}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
                     color: LibraryConfig.warmBeige,
-                    letterSpacing: 0.6,
                   ),
                 ),
               ],
@@ -318,6 +440,11 @@ class _HomeShellState extends State<HomeShell> {
             onPressed: _showNotificationsSheet,
             icon: const Icon(Icons.notifications_outlined),
             tooltip: 'الإشعارات',
+          ),
+          IconButton(
+            onPressed: _showProfileSheet,
+            icon: const Icon(Icons.account_circle_outlined),
+            tooltip: 'حسابي',
           ),
         ],
       ),
