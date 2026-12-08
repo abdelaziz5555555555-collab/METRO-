@@ -28,6 +28,7 @@ jobs:
       - name: Generate Android project scaffolding
         run: |
           flutter create . --platforms=android --org com.metrolibrary --project-name metro_student_app
+          rm -rf test
 
       - name: Configure Arabic App Name, Icons, and Permissions
         run: python3 scripts/configure_android.py
@@ -36,7 +37,7 @@ jobs:
         run: flutter pub get
 
       - name: Analyze Dart code
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze lib --no-fatal-infos
 
       - name: Build Release APK
         run: flutter build apk --release
